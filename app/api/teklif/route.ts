@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+import { buildSmtpConfig } from "@/lib/smtp-config";
 
 export async function POST(req: Request) {
   try {
@@ -13,28 +14,26 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Ad ve iletişim zorunlu." }, { status: 400 });
     }
 
-    const user = process.env.GMAIL_USER;
-    const pass = process.env.GMAIL_APP_PASSWORD;
-    const to = process.env.LEAD_TO ?? "hello@aremcreative.com.tr";
+    const cfg = buildSmtpConfig(process.env);
 
-    if (!user || !pass) {
-      console.error("teklif: GMAIL_USER / GMAIL_APP_PASSWORD yok");
+    if (!cfg) {
+      console.error("teklif: SMTP_USER/SMTP_PASS veya GMAIL_USER/GMAIL_APP_PASSWORD yok");
       return NextResponse.json({ ok: false, error: "Mail servisi kurulmadı." }, { status: 500 });
     }
 
     const transporter = nodemailer.createTransport({
-      host: "smtp.gmail.com",
-      port: 465,
-      secure: true,
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
       connectionTimeout: 10000,
       greetingTimeout: 10000,
       socketTimeout: 15000,
-      auth: { user, pass },
+      auth: cfg.auth,
     });
 
     await transporter.sendMail({
-      from: `"Arem Site" <${user}>`,
-      to,
+      from: `"Arem Site" <${cfg.auth.user}>`,
+      to: cfg.to,
       replyTo: contactInfo.includes("@") ? contactInfo : undefined,
       subject: `Yeni teklif: ${name} — ${service || "genel"}`,
       text: `Ad: ${name}\nİletişim: ${contactInfo}\nHizmet: ${service}\n\n${message}`,
