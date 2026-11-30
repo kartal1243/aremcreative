@@ -3,6 +3,7 @@ import path from "node:path";
 
 const DEFAULT_MAX_VIDEO_MB = 95;
 const BYTES_PER_MB = 1024 * 1024;
+export const MULTIPART_OVERHEAD_BYTES = 2 * 1024 * 1024;
 const CACHE_CONTROL_IMMUTABLE = "public, max-age=31536000, immutable";
 
 export class VideoTooLargeError extends Error {
@@ -24,6 +25,21 @@ export function resolveMaxVideoBytes(env: Record<string, string | undefined>): n
     }
   }
   return DEFAULT_MAX_VIDEO_MB * BYTES_PER_MB;
+}
+
+/**
+ * Checks declared Content-Length against maxBytes + multipart overhead before buffering formData.
+ */
+export function isRequestBodyTooLarge(
+  contentLengthHeader: string | null,
+  maxBytes: number,
+  overheadBytes = MULTIPART_OVERHEAD_BYTES
+): boolean {
+  if (!contentLengthHeader) return false;
+  const trimmed = contentLengthHeader.trim();
+  if (!/^\d+$/.test(trimmed)) return false;
+  const contentLength = Number(trimmed);
+  return Number.isFinite(contentLength) && contentLength > maxBytes + overheadBytes;
 }
 
 function unlinkQuietly(filePath: string) {

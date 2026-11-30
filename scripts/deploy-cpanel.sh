@@ -32,7 +32,7 @@ fi
 if [ "${SKIP_BUILD:-0}" = "1" ]; then
   npm ci --omit=dev
 else
-  npm ci && npm run build && npm prune --omit=dev
+  npm ci --include=dev && npm run build && npm prune --omit=dev
 fi
 
 mkdir -p tmp && touch tmp/restart.txt

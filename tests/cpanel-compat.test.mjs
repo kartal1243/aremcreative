@@ -153,3 +153,48 @@ test("openVideoStream serves 200 full, 206 partial, and 416 invalid range respon
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("saveVideoStream rejects and leaves zero .tmp files on mid-stream error/abort", async () => {
+  const { saveVideoStream } = await import("../lib/video-io.ts");
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "arem-video-abort-"));
+  try {
+    const abortedDest = path.join(tmpDir, "aborted.mp4");
+    const abortStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(Buffer.from("partial-video-data")));
+      },
+      pull(controller) {
+        controller.error(new Error("Client aborted upload mid-stream"));
+      },
+    });
+
+    await assert.rejects(
+      () => saveVideoStream(abortStream, abortedDest, 1024 * 1024),
+      /Client aborted upload mid-stream/
+    );
+    assert.equal(fs.existsSync(abortedDest), false);
+    assert.deepEqual(
+      fs.readdirSync(tmpDir).filter((f) => f.endsWith(".tmp")),
+      []
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("isRequestBodyTooLarge enforces Content-Length ceiling before req.formData() in /api/videolar", async () => {
+  const { MULTIPART_OVERHEAD_BYTES, isRequestBodyTooLarge } = await import("../lib/video-io.ts");
+
+  assert.equal(MULTIPART_OVERHEAD_BYTES, 2 * 1024 * 1024);
+  const maxBytes = 95 * 1024 * 1024;
+  assert.equal(isRequestBodyTooLarge(null, maxBytes), false);
+  assert.equal(isRequestBodyTooLarge("invalid", maxBytes), false);
+  assert.equal(isRequestBodyTooLarge(String(maxBytes + MULTIPART_OVERHEAD_BYTES), maxBytes), false);
+  assert.equal(isRequestBodyTooLarge(String(maxBytes + MULTIPART_OVERHEAD_BYTES + 1), maxBytes), true);
+
+  const routeSrc = fs.readFileSync(path.join(ROOT, "app", "api", "videolar", "route.ts"), "utf8");
+  const earlyCheckIdx = routeSrc.indexOf("isRequestBodyTooLarge");
+  const formDataIdx = routeSrc.indexOf("req.formData()");
+  assert.ok(earlyCheckIdx !== -1 && formDataIdx !== -1 && earlyCheckIdx < formDataIdx);
+});
