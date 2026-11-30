@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { addVideo, getVideos, removeVideo } from "@/lib/videos";
+import { resolveMaxVideoBytes, saveVideoStream, VideoTooLargeError } from "@/lib/video-io";
 
 function ok(p: string | null) {
   return p && process.env.ADMIN_PASSWORD && p === process.env.ADMIN_PASSWORD;
@@ -25,12 +26,31 @@ export async function POST(req: Request) {
   if (!file.type.startsWith("video/"))
     return NextResponse.json({ ok: false, error: "Sadece video dosyası yüklenebilir." }, { status: 400 });
 
+  const maxBytes = resolveMaxVideoBytes(process.env);
+  const maxMb = Math.round(maxBytes / (1024 * 1024));
+  if (file.size > maxBytes) {
+    return NextResponse.json(
+      { ok: false, error: `Video çok büyük (maksimum ${maxMb} MB).` },
+      { status: 413 }
+    );
+  }
+
   const ext = (file.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
   const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const dir = path.join(process.cwd(), "public", "uploads", "videos");
   fs.mkdirSync(dir, { recursive: true });
-  const buf = Buffer.from(await file.arrayBuffer());
-  fs.writeFileSync(path.join(dir, name), buf);
+
+  try {
+    await saveVideoStream(file.stream() as ReadableStream<Uint8Array>, path.join(dir, name), maxBytes);
+  } catch (err) {
+    if (err instanceof VideoTooLargeError) {
+      return NextResponse.json(
+        { ok: false, error: `Video çok büyük (maksimum ${maxMb} MB).` },
+        { status: 413 }
+      );
+    }
+    throw err;
+  }
 
   const src = `/uploads/videos/${name}`;
   addVideo({ title, src, description: description || undefined, date: new Date().toISOString() });
